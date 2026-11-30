@@ -50,9 +50,14 @@ input,select,textarea{font:inherit;font-size:16px;color:var(--ink);background:va
 .tabs{position:fixed;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,1fr);background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px);z-index:5}
 .tabs button{border:0;border-radius:0;background:none;min-height:56px;font-size:14px;color:var(--mute);padding:0 4px}
 .tabs button[aria-current="page"]{color:var(--acc);font-weight:700}
-.qrow{display:grid;grid-template-columns:1fr 150px 40px;gap:8px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line)}
-.qrow input{text-align:right;font-size:18px;min-height:46px;font-variant-numeric:tabular-nums}
+.qrow{display:grid;grid-template-columns:minmax(0,1fr) 142px 34px 34px;gap:8px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line)}
+.qrow input{text-align:right;font-size:17px;padding-left:8px;padding-right:8px;min-height:46px;font-variant-numeric:tabular-nums}
 .qrow .x{min-height:40px;padding:0;color:var(--mute)}
+.qrow .pm{min-height:40px;padding:0;font-size:18px;font-weight:700}
+.adj{padding:10px 14px 12px;border-bottom:1px solid var(--line);background:var(--bg)}
+.adj input{font-size:18px;min-height:46px;text-align:right}
+.adj .two{margin-top:8px}
+.adj .pv{margin-top:6px;font-size:15px;min-height:22px}
 .hd{display:flex;justify-content:space-between;align-items:baseline;padding:12px 14px;background:var(--bg);border-bottom:1px solid var(--line);font-weight:700}
 .hd span:last-child{font-variant-numeric:tabular-nums}
 .add{display:grid;grid-template-columns:1fr auto;gap:8px;padding:10px 14px}
@@ -275,6 +280,14 @@ let c=(pk.existingId&&d.coins.find(x=>x.id===pk.existingId))||(pk.cg&&d.coins.fi
 if(!c){c={id:newId("c"),sym:String(pk.sym).toUpperCase(),name:pk.name||pk.sym,cg:pk.cg||null};d.coins.push(c)}
 const h=d.holdings[s.id]=d.holdings[s.id]||{},old=h[c.id];h[c.id]=p.v;
 return{ok:true,kind:old===undefined?"add":"change",svc:s,coin:c,dec:p.dec}}
+function qAdjust(cur,delta,sign){const d=parseQty(delta);if(!d.ok||d.dec==null)return{ok:false,err:"数字を入れてください"};
+if(!(Number(d.dec)>0))return{ok:false,err:"0より大きい数を入れてください"};
+const a=cur==null?"0":qdec(cur),fa=a.split(".")[1]||"",fb=d.dec.split(".")[1]||"",n=Math.max(fa.length,fb.length);
+const B=x=>BigInt(x.split(".")[0]+(x.split(".")[1]||"").padEnd(n,"0"));
+const r=B(a)+(sign<0?-1n:1n)*B(d.dec);if(r<0n)return{ok:false,err:"今の数量（"+a+"）より多くは減らせません"};
+const t=r.toString().padStart(n+1,"0"),dec=normDec(n?t.slice(0,-n)+"."+t.slice(-n):t);
+if(dec.length>60)return{ok:false,err:"桁数が多すぎます"};
+return{ok:true,dec,v:toStored(dec),from:a}}
 const BKKEY="cryptoHoldings.backup",BK_DAYS=14,BK_SNOOZE=7;
 function bkLoad(st){try{const o=JSON.parse(st.getItem(BKKEY));return o&&typeof o==="object"?{at:typeof o.at==="string"?o.at:null,snooze:typeof o.snooze==="string"?o.snooze:null}:{at:null,snooze:null}}catch(e){return{at:null,snooze:null}}}
 function bkSave(st,o){try{st.setItem(BKKEY,JSON.stringify(o));return true}catch(e){return false}}
@@ -287,6 +300,7 @@ return d>=BK_DAYS?{show:true,never:false,days:d}:{show:false}}
 //CORE_END
 
 let ST;try{ST=window.localStorage;ST.getItem(KEY)}catch(e){const m={};ST={getItem:k=>m[k]??null,setItem:(k,v)=>{m[k]=v},removeItem:k=>{delete m[k]}}}
+let adj=null;
 let S=load(ST),view="home",histSel=null,busy=false,armed="",toast="",saved=true,impText="",cand={},candMsg={};
 const AF0=()=>({svc:"",group:"exchange",other:false,coinOther:false,q:"",sel:null,qty:"",res:[],online:null,onlineMsg:"",err:"",done:null});let af=AF0();
 let cs={text:"",plan:null};
@@ -370,6 +384,10 @@ ${chartSect()}
 <h2>サービス別</h2><div class="card">${S.services.map(s=>{const x=V.svc[s.id];return`<div class="row"><span>${esc(s.name)}<span class="tag">${GROUPS[s.group]}</span></span><span class="amt">${yen(x.value)}円</span>${x.excl.length?`<span class="s2" style="grid-column:1/-1">※${esc(names(x.excl))}は価格がないため含まれていません</span>`:""}</div>`}).join("")}</div>
 ${ATTR}`}
 
+function adjPanel(){return`<div class="adj"><div class="lbl">増減する数量（${esc(cn(adj.c))}）</div><input id="adj-in" inputmode="decimal" autocomplete="off" placeholder="例：0.01" value="${esc(adj.val)}"><div class="pv" id="adj-pv">${adjPv()}</div><div class="two"><button class="p" data-a="adjplus">＋ 追加</button><button data-a="adjminus">− 減らす</button></div></div>`}
+function adjCur(){const h=S.holdings[adj.s]||{};return h[adj.c]==null?null:h[adj.c]}
+function adjPv(){const cur=adjCur(),base=cur==null?"0":qdec(cur);if(!adj.val.trim())return"今の数量：<b>"+esc(base)+"</b>";
+const a=qAdjust(cur,adj.val,1),m=qAdjust(cur,adj.val,-1);return"今の数量：<b>"+esc(base)+"</b><br>＋ 追加すると："+(a.ok?"<b>"+esc(a.dec)+"</b>":esc(a.err))+"<br>− 減らすと："+(m.ok?"<b>"+esc(m.dec)+"</b>":esc(m.err))}
 function qty(){
 if(!S.services.length)return`<h1>数量</h1><div class="warn">データがありません。ホームから登録を始めてください。</div><button class="p" data-a="goadd">手入力で登録</button><button class="p2" data-a="gocsv">CSVを取り込む</button>`;
 const V=valuate(S);
@@ -377,7 +395,7 @@ return`${toastHtml()}<h1>保有数量${S.asOf?"（基準日 "+fdate(S.asOf)+"）
 <div class="two" style="margin:0 0 14px"><button data-a="goadd">保有を追加</button><button data-a="gocsv">CSV</button></div>
 ${S.services.map(s=>{const h=S.holdings[s.id]||{},ids=Object.keys(h),rest=S.coins.filter(c=>!(c.id in h));
 return`<div class="card" style="margin-bottom:14px"><div class="hd"><span>${esc(s.name)}</span><span id="ss-${s.id}">${yen(V.svc[s.id].value)}円</span></div>
-${ids.map(c=>`<div class="qrow"><label for="q-${s.id}-${c}">${esc(cn(c))}</label><input id="q-${s.id}-${c}" class="q" data-s="${s.id}" data-c="${c}" type="text" inputmode="decimal" autocomplete="off" placeholder="未入力" value="${h[c]==null?"":esc(qdec(h[c]))}"><button class="x" data-a="rm" data-s="${s.id}" data-c="${c}" aria-label="${esc(cn(c))}を削除">${armed==="rm-"+s.id+"-"+c?"削除":"×"}</button></div>`).join("")}
+${ids.map(c=>`<div class="qrow"><label for="q-${s.id}-${c}">${esc(cn(c))}</label><input id="q-${s.id}-${c}" class="q" data-s="${s.id}" data-c="${c}" type="text" inputmode="decimal" autocomplete="off" placeholder="未入力" value="${h[c]==null?"":esc(qdec(h[c]))}"><button class="pm" data-a="adjopen" data-s="${s.id}" data-c="${c}" aria-expanded="${!!(adj&&adj.s===s.id&&adj.c===c)}" aria-label="${esc(cn(c))}の数量を増減">±</button><button class="x" data-a="rm" data-s="${s.id}" data-c="${c}" aria-label="${esc(cn(c))}を削除">${armed==="rm-"+s.id+"-"+c?"削除":"×"}</button></div>${adj&&adj.s===s.id&&adj.c===c?adjPanel():""}`).join("")}
 ${rest.length?`<div class="add"><select id="ad-${s.id}" aria-label="追加する銘柄">${rest.map(c=>`<option value="${c.id}">${esc(cn(c.id))}</option>`).join("")}</select><button class="s" data-a="addh" data-s="${s.id}">追加</button></div>`:""}</div>`}).join("")}`}
 
 function crHtml(){af.res=af.q.trim()?findCoins(S,af.q):[];const q=af.q.trim();
@@ -497,7 +515,7 @@ async function saveBackupFile(btn){const text=JSON.stringify(S,null,2),name="cry
 try{const f=new File([text],name,{type:"application/json"});
 if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});markBackup();toast="バックアップを保存しました";render(true);return}}catch(e){if(e&&e.name==="AbortError")return}
 const b=new Blob([text],{type:"application/json"}),u=URL.createObjectURL(b),a=document.createElement("a");a.href=u;a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(u);a.remove()},1500);markBackup();toast="バックアップのファイルを作りました。保存先を確認してください";render(true)}
-function goView(v){view=v;histSel=null;armed="";render()}
+function goView(v){adj=null;view=v;histSel=null;armed="";render()}
 
 document.addEventListener("click",async e=>{const t=e.target.closest("[data-tab],[data-a]");if(!t)return;
 if(t.dataset.tab){toast="";goView(t.dataset.tab);return}
@@ -536,6 +554,9 @@ else if(a==="csvapply"){if(!cs.plan||cs.plan.fatal)return;const n=applyPlan(S,cs
 else if(a==="hopen"){histSel=t.dataset.d;armed="";render()}
 else if(a==="hback"){histSel=null;armed="";render()}
 else if(a==="hdel"){const k="hd-"+t.dataset.d;if(armed!==k){armed=k;render(true)}else{S.history=S.history.filter(h=>h.date!==t.dataset.d);armed="";histSel=null;persist();render()}}
+else if(a==="adjopen"){adj=adj&&adj.s===s&&adj.c===c?null:{s,c,val:""};armed="";render(true)}
+else if(a==="adjplus"||a==="adjminus"){if(!adj)return;const sg=a==="adjplus"?1:-1,r=qAdjust(adjCur(),adj.val,sg);if(!r.ok){toast=r.err;render(true);return}
+(S.holdings[adj.s]=S.holdings[adj.s]||{})[adj.c]=r.v;const nm=cn(adj.c);adj=null;afterChange();toast=nm+"："+r.from+" → "+r.dec;render(true)}
 else if(a==="rm"){const k="rm-"+s+"-"+c;if(armed!==k){armed=k;render(true)}else{delete S.holdings[s][c];armed="";afterChange();render(true)}}
 else if(a==="addh"){const sel=$("#ad-"+s);if(!sel)return;(S.holdings[s]=S.holdings[s]||{})[sel.value]=null;persist();render(true)}
 else if(a==="sdel"){const k="sd-"+s;if(armed!==k){armed=k;render(true)}else{S.services=S.services.filter(x=>x.id!==s);delete S.holdings[s];armed="";afterChange();render(true)}}
@@ -554,6 +575,7 @@ document.addEventListener("input",e=>{const t=e.target;
 if(t.id==="af-svc"){af.svc=t.value;af.err="";const ex=S.services.find(s=>norm(s.name)===norm(af.svc));if(ex)af.group=ex.group;const g=$("#grpseg");if(g)g.innerHTML=grpHtml();updQ()}
 else if(t.id==="af-q"){af.q=t.value;af.online=null;af.onlineMsg="";$("#cr").innerHTML=crHtml()}
 else if(t.id==="af-qty"){af.qty=t.value;if(af.err){af.err="";updQ()}}
+else if(t.id==="adj-in"&&adj){adj.val=t.value;const pv=$("#adj-pv");if(pv)pv.innerHTML=adjPv()}
 else if(t.id==="csvt")cs.text=t.value});
 document.addEventListener("change",async e=>{const t=e.target;
 if(t.classList.contains("q")){const p=parseQty(t.value);if(!p.ok){toast="数字として読めません。数量を確認してください";render(true);return}
