@@ -275,6 +275,15 @@ let c=(pk.existingId&&d.coins.find(x=>x.id===pk.existingId))||(pk.cg&&d.coins.fi
 if(!c){c={id:newId("c"),sym:String(pk.sym).toUpperCase(),name:pk.name||pk.sym,cg:pk.cg||null};d.coins.push(c)}
 const h=d.holdings[s.id]=d.holdings[s.id]||{},old=h[c.id];h[c.id]=p.v;
 return{ok:true,kind:old===undefined?"add":"change",svc:s,coin:c,dec:p.dec}}
+const BKKEY="cryptoHoldings.backup",BK_DAYS=14,BK_SNOOZE=7;
+function bkLoad(st){try{const o=JSON.parse(st.getItem(BKKEY));return o&&typeof o==="object"?{at:typeof o.at==="string"?o.at:null,snooze:typeof o.snooze==="string"?o.snooze:null}:{at:null,snooze:null}}catch(e){return{at:null,snooze:null}}}
+function bkSave(st,o){try{st.setItem(BKKEY,JSON.stringify(o));return true}catch(e){return false}}
+function bkDays(iso,nowMs){const t=Date.parse(iso);if(!isFinite(t))return null;return Math.max(0,Math.floor((nowMs-t)/864e5))}
+function bkRemind(bk,hasData,nowMs){if(!hasData)return{show:false};
+if(bk.snooze){const sd=bkDays(bk.snooze,nowMs);if(sd!==null&&sd<BK_SNOOZE&&Date.parse(bk.snooze)<=nowMs)return{show:false}}
+if(!bk.at)return{show:true,never:true,days:null};
+const d=bkDays(bk.at,nowMs);if(d===null)return{show:true,never:true,days:null};
+return d>=BK_DAYS?{show:true,never:false,days:d}:{show:false}}
 //CORE_END
 
 let ST;try{ST=window.localStorage;ST.getItem(KEY)}catch(e){const m={};ST={getItem:k=>m[k]??null,setItem:(k,v)=>{m[k]=v},removeItem:k=>{delete m[k]}}}
@@ -353,6 +362,7 @@ ${part?`<div class="warn" role="alert"><b>一部銘柄を除いた合計です�
 ${dh(df)}
 <div class="sub" style="margin-top:6px">${f&&f.okAt?"価格の取得："+jstTime(f.okAt):"価格は未取得です"}${S.asOf?"・数量の基準日："+fdate(S.asOf):""}</div>
 <button class="p" data-a="price" ${busy?"disabled":""}>${busy?"価格を取得中…":"価格を更新"}</button>
+${bkBanner()}
 ${bn.map(b=>`<div class="warn" role="alert">${b}</div>`).join("")}
 ${chartSect()}
 <div class="two"><div class="card"><span class="sub">取引所</span><b>${yen(V.grp.exchange)}円</b></div><div class="card"><span class="sub">レンディング</span><b>${yen(V.grp.lending)}円</b></div></div>
@@ -460,8 +470,8 @@ return`${toastHtml()}<h1>保有データ</h1><div class="card stack"><button dat
 <button class="s" data-a="srch" data-c="${c.id}">IDの候補を検索</button>${used.has(c.id)?"":`<button class="s dg" data-a="cdel" data-c="${c.id}">${armed==="cd-"+c.id?"もう一度押すと削除":"この銘柄を削除"}</button>`}
 ${candMsg[c.id]?`<div class="sub">${esc(candMsg[c.id])}</div>`:""}${cs?`<div class="cand">${cs.length?cs.map(x=>`<button data-a="pick" data-c="${c.id}" data-id="${esc(x.id)}">${esc(x.name)}（${esc(String(x.sym).toUpperCase())}）・時価総額順位 ${x.rank||"圏外"}・ID: ${esc(x.id)}</button>`).join(""):'<div class="sub">候補が見つかりませんでした</div>'}</div>`:""}</div>`}).join("")||'<div class="stack sub">銘柄がありません</div>'}</div>
 <h2>サービス</h2><div class="card">${S.services.map(s=>`<div class="srow"><input data-f="sname" data-s="${s.id}" value="${esc(s.name)}" aria-label="サービス名"><select data-f="sgrp" data-s="${s.id}" aria-label="区分"><option value="exchange" ${s.group==="exchange"?"selected":""}>取引所</option><option value="lending" ${s.group==="lending"?"selected":""}>レンディング</option></select><div class="sx"><span class="sub">${Object.keys(S.holdings[s.id]||{}).length}銘柄</span><button class="s dg" data-a="sdel" data-s="${s.id}">${armed==="sd-"+s.id?"もう一度押すと、保有データごと削除":"削除"}</button></div></div>`).join("")||'<div class="stack sub">サービスがありません</div>'}</div>
-<h2>データの取り込み（JSON）</h2><div class="card stack"><div class="sub">バックアップのJSONを貼り付けるか、ファイルを選んで取り込みます。サービス・銘柄・数量が置き換わります。保存済みの履歴と取得済みの価格は残ります。</div><textarea id="rt" placeholder="ここに貼り付け">${esc(impText)}</textarea><input id="rf" type="file" accept=".json,application/json,text/plain"><button class="dg" data-a="restore">${armed==="res"?"もう一度押すと、置き換えて取り込み":"取り込む"}</button><div id="rm" class="sub" role="status"></div></div>
-<h2>バックアップ</h2><div class="card stack"><div class="sub">数量・価格・履歴をコピーして、自分だけが見られる場所に保管してください。</div><textarea id="bt" readonly>${esc(JSON.stringify(S,null,2))}</textarea><button data-a="copy">コピー</button></div>
+<h2>データの取り込み（JSON）</h2><div class="card stack"><div class="sub">バックアップのJSONを貼り付けるか、ファイルを選んで取り込みます。サービス・銘柄・数量が置き換わります。バックアップに履歴が入っていれば、履歴も置き換わります（入っていなければ、今の履歴は残ります）。</div><textarea id="rt" placeholder="ここに貼り付け">${esc(impText)}</textarea><input id="rf" type="file" accept=".json,application/json,text/plain"><button class="dg" data-a="restore">${armed==="res"?"もう一度押すと、置き換えて取り込み":"取り込む"}</button><div id="rm" class="sub" role="status"></div></div>
+<h2>バックアップ</h2><div class="card stack"><div class="sub">数量・価格・履歴を、自分だけが見られる場所に保管してください。ファイルで保存すると、iPhoneの「ファイル」やiCloud Driveに残せます。</div><div class="sub" id="bkl">${bkLine()}</div><button class="p" data-a="bkfile">ファイルに保存</button><div class="sub">または、文字をコピーして、メモなどに貼り付けて保管します。</div><textarea id="bt" readonly>${esc(JSON.stringify(S,null,2))}</textarea><button data-a="copy">コピー</button></div>
 <h2>CoinGecko APIキー（任意）</h2><div class="card stack"><div class="sub">通常は不要です。ご自身のDemoキーをお持ちの場合や、無料でもキーが必要になった場合だけ入力します。この端末にだけ保存され、バックアップには含まれません。</div><input id="ak" type="password" autocomplete="off" autocapitalize="off" placeholder="空欄でOK" value="${esc(apiKey())}" aria-label="APIキー"></div>
 <h2>このアプリについて</h2><div class="card stack"><div class="sub"><b>目的と免責：</b>各サービスに預けた仮想通貨の数量から、日本円の評価額を合計して表示するメモです。投資の助言ではありません。価格はCoinGeckoが提供する参考値で、正確さや即時性は保証されません。仮想通貨の価格は大きく変動します。実際の残高や評価額は、各サービスの画面で確認してください。</div>
 <div class="sub"><b>データの扱い：</b>数量・履歴・設定は、この端末のブラウザの中にだけ保存され、このアプリの運営者を含め誰にも送られません。価格の取得時にCoinGeckoへ送るのは、銘柄のIDだけです（接続元のIPアドレスは相手に伝わります）。ブラウザのデータを消す、または別のブラウザやホーム画面のアプリで開くと、データは見えなくなります。Safariとホーム画面のアプリでは保存場所が別です。</div>
@@ -478,6 +488,15 @@ await fetchPrices(S,(u,o)=>fetch(u,o),nowIso(),apiKey());busy=false;persist();re
 function download(name,text,mime){const b=new Blob(["﻿"+text],{type:mime||"text/csv;charset=utf-8"}),u=URL.createObjectURL(b),a=document.createElement("a");a.href=u;a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(u);a.remove()},1500)}
 async function copyText(text,btn){try{await navigator.clipboard.writeText(text)}catch(_){const x=document.createElement("textarea");x.value=text;document.body.appendChild(x);x.select();try{document.execCommand("copy")}catch(e){}x.remove()}
 if(btn){const o=btn.textContent;btn.textContent="コピーしました";setTimeout(()=>{btn.textContent=o},1500)}}
+let BK=bkLoad(ST);
+function markBackup(){BK={at:nowIso(),snooze:null};bkSave(ST,BK)}
+function bkBanner(){const hasData=S.services.some(x=>S.holdings[x.id]&&Object.keys(S.holdings[x.id]).length);const r=bkRemind(BK,hasData,Date.now());if(!r.show)return"";
+return`<div class="warn" role="alert"><b>バックアップを取りましょう。</b>${r.never?"まだバックアップを取っていません。":r.days+"日間、バックアップを取っていません。"}データはこの端末の中だけにあります。アイコンを消したり、機種変更をしたりすると失われます。<div class="two" style="margin-top:10px"><button class="p" data-a="bkgo">今すぐ取る</button><button data-a="bksnooze">あとで</button></div></div>`}
+function bkLine(){if(!BK.at)return"最後のバックアップ：まだありません";const d=bkDays(BK.at,Date.now());return"最後のバックアップ："+jstTime(BK.at)+(d===null?"":"（"+(d===0?"今日":d+"日前")+"）")}
+async function saveBackupFile(btn){const text=JSON.stringify(S,null,2),name="crypto-holdings-backup-"+todayJ()+".json";
+try{const f=new File([text],name,{type:"application/json"});
+if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});markBackup();toast="バックアップを保存しました";render(true);return}}catch(e){if(e&&e.name==="AbortError")return}
+const b=new Blob([text],{type:"application/json"}),u=URL.createObjectURL(b),a=document.createElement("a");a.href=u;a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(u);a.remove()},1500);markBackup();toast="バックアップのファイルを作りました。保存先を確認してください";render(true)}
 function goView(v){view=v;histSel=null;armed="";render()}
 
 document.addEventListener("click",async e=>{const t=e.target.closest("[data-tab],[data-a]");if(!t)return;
@@ -521,11 +540,14 @@ else if(a==="rm"){const k="rm-"+s+"-"+c;if(armed!==k){armed=k;render(true)}else{
 else if(a==="addh"){const sel=$("#ad-"+s);if(!sel)return;(S.holdings[s]=S.holdings[s]||{})[sel.value]=null;persist();render(true)}
 else if(a==="sdel"){const k="sd-"+s;if(armed!==k){armed=k;render(true)}else{S.services=S.services.filter(x=>x.id!==s);delete S.holdings[s];armed="";afterChange();render(true)}}
 else if(a==="cdel"){const k="cd-"+c;if(armed!==k){armed=k;render(true)}else{S.coins=S.coins.filter(x=>x.id!==c);delete S.prices[c];armed="";persist();render(true)}}
-else if(a==="wipe"){if(armed!=="wipe"){armed="wipe";render(true)}else{armed="";S=clone(EMPTY);try{ST.removeItem(KEY);ST.removeItem(AK)}catch(_){}af={svc:"",group:"exchange",q:"",sel:null,qty:"",res:[],online:null,onlineMsg:""};cs={text:"",plan:null};toast="";view="home";render()}}
+else if(a==="wipe"){if(armed!=="wipe"){armed="wipe";render(true)}else{armed="";S=clone(EMPTY);try{ST.removeItem(KEY);ST.removeItem(AK);ST.removeItem(BKKEY)}catch(_){}BK={at:null,snooze:null};af={svc:"",group:"exchange",q:"",sel:null,qty:"",res:[],online:null,onlineMsg:""};cs={text:"",plan:null};toast="";view="home";render()}}
 else if(a==="srch"){const co=S.coins.find(x=>x.id===c);candMsg[c]="検索中…";cand[c]=null;render(true);
 try{cand[c]=await searchCoins((u,o)=>fetch(u,o),co.sym,apiKey());candMsg[c]="同じ記号の別の銘柄が混ざるため、名前と順位を見て選んでください"}catch(err){cand[c]=null;candMsg[c]=err&&err.known?err.message:"検索できませんでした（通信を確認してください）"}render(true)}
 else if(a==="pick"){const co=S.coins.find(x=>x.id===c);co.cg=t.dataset.id;cand[c]=null;candMsg[c]="";persist();toast=co.sym+"のIDを設定しました。ホームで「価格を更新」を押してください";render(true)}
-else if(a==="copy"){copyText($("#bt").value,t)}
+else if(a==="copy"){await copyText($("#bt").value,t);markBackup();const l=$("#bkl");if(l)l.textContent=bkLine()}
+else if(a==="bkfile"){await saveBackupFile(t)}
+else if(a==="bkgo"){goView("settings")}
+else if(a==="bksnooze"){BK={at:BK.at,snooze:nowIso()};bkSave(ST,BK);render(true)}
 else if(a==="restore"){const txt=$("#rt").value;impText=txt;if(armed!=="res"){armed="res";render(true);return}armed="";
 try{const n=check(JSON.parse(txt));if(!n.history.length)n.history=S.history;for(const k in S.prices)if(!n.prices[k]&&n.coins.some(x=>x.id===k))n.prices[k]=S.prices[k];if(!n.fetch)n.fetch=S.fetch;S=n;persist();impText="";toast="データを取り込みました";view="home";render();refreshPrices()}catch(err){render(true);$("#rm").textContent="取り込めません："+err.message}}});
 document.addEventListener("input",e=>{const t=e.target;
