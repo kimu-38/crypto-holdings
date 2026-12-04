@@ -207,14 +207,17 @@ const e2=range==="all"?end:(today>last?today:last);
 const points=all.filter(x=>x.date>=start&&x.date<=e2).map(x=>({...x,x:dayDiff(start,x.date)}));
 return{all,points,start,end:e2,span:Math.max(0,dayDiff(start,e2))}}
 const KE=m=>{const e=new Error(m);e.known=true;return e};
+let lastFx=null;
+function fxFrom(j){if(!j||typeof j!=="object")return null;const a=[];for(const k in j){const o=j[k];if(o&&typeof o.jpy==="number"&&typeof o.usd==="number"&&o.jpy>0&&o.usd>0&&Number.isFinite(o.jpy/o.usd))a.push(o.jpy/o.usd)}
+if(!a.length)return null;a.sort((x,y)=>x-y);const m=a.length>>1,r=a.length%2?a[m]:(a[m-1]+a[m])/2;return r>=1&&r<=10000?r:null}
 async function fetchPrices(d,f,now,key){const ids=[...new Set(d.coins.filter(c=>c.cg).map(c=>c.cg))];
 if(!ids.length){applyFailure(d,now,"価格を取得する銘柄のIDがありません");return false}
 const ac=typeof AbortController!=="undefined"?new AbortController():null,to=setTimeout(()=>{if(ac)ac.abort()},15000);
-try{const r=await f(API+"/simple/price?vs_currencies=jpy&ids="+ids.map(encodeURIComponent).join(",")+(key?"&x_cg_demo_api_key="+encodeURIComponent(key):""),{cache:"no-store",signal:ac?ac.signal:undefined});
+try{const r=await f(API+"/simple/price?vs_currencies=jpy,usd&ids="+ids.map(encodeURIComponent).join(",")+(key?"&x_cg_demo_api_key="+encodeURIComponent(key):""),{cache:"no-store",signal:ac?ac.signal:undefined});
 if(r.status===429)throw KE("取得回数の上限に達しました。1分ほど待ってから、もう一度押してください");
 if(!r.ok)throw KE("価格サービスがエラーを返しました（HTTP "+r.status+"）");
 let j;try{j=await r.json()}catch(_){throw KE("応答を読み取れませんでした")}
-applyPrices(d,j,now);if(d.fetch.error)return false;if(d.services.length)snapshot(d,valuate(d),now);return true}
+applyPrices(d,j,now);const fx=fxFrom(j);if(fx)lastFx={r:fx,at:now};if(d.fetch.error)return false;if(d.services.length)snapshot(d,valuate(d),now);return true}
 catch(e){applyFailure(d,now,e&&e.known?e.message:e&&e.name==="AbortError"?"時間切れでした":"通信できませんでした（回線、またはブラウザの制限の可能性があります）");return false}
 finally{clearTimeout(to)}}
 async function searchCoins(f,q,key){const r=await f(API+"/search?query="+encodeURIComponent(q)+(key?"&x_cg_demo_api_key="+encodeURIComponent(key):""),{cache:"no-store"});
@@ -334,6 +337,17 @@ let cs={text:"",plan:null};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const yen=n=>Math.round(n).toLocaleString("ja-JP");
+const CURKEY="cryptoHoldings.cur",FXKEY="cryptoHoldings.fx";
+let CUR="JPY",FX=null;
+try{CUR=ST.getItem(CURKEY)==="USD"?"USD":"JPY";const f=JSON.parse(ST.getItem(FXKEY));if(f&&typeof f.r==="number"&&f.r>=1&&f.r<=10000)FX={r:f.r,at:typeof f.at==="string"?f.at:null}}catch(e){}
+const curOk=()=>CUR==="USD"&&!!FX&&FX.r>0;
+const toDisp=n=>curOk()?n/FX.r:n;
+const usdTxt=v=>Math.abs(v)>=100?Math.round(v).toLocaleString("en-US"):v.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmtU=v=>curOk()?"$"+usdTxt(v):yen(v)+"円";
+const ntx=v=>curOk()?usdTxt(v):yen(v);
+const mo=n=>fmtU(toDisp(n));
+const bigMo=n=>curOk()?`<small style="margin:0 4px 0 0">$</small>${usdTxt(toDisp(n))}`:`${yen(n)}<small>円</small>`;
+const pfm=n=>curOk()?"$"+(n/FX.r>=100?Math.round(n/FX.r).toLocaleString("en-US"):(n/FX.r).toLocaleString("en-US",{maximumSignificantDigits:4})):pf(n)+"円";
 const pf=n=>n>=100?yen(n):n>=1?n.toLocaleString("ja-JP",{maximumFractionDigits:2}):n.toLocaleString("ja-JP",{maximumSignificantDigits:4});
 const qs=n=>Number(n).toLocaleString("ja-JP",{maximumFractionDigits:8});
 const fdate=s=>s.replace(/-/g,"/");
@@ -350,32 +364,32 @@ const afterChange=()=>{S.asOf=todayJ();touchToday(S,nowIso());persist()};
 const cmpName=df=>df.prevIsYesterday?"前日比":"前回記録比";
 function dh(df){if(!df)return'<div class="sub">比べる前回の記録は、まだありません</div>';
 const up=df.amount>0,dn=df.amount<0,sg=up?"+":dn?"−":"±",pct=df.pct==null?"":"（"+sg+Math.abs(df.pct).toFixed(2)+"%）";
-return`<div class="diff ${up?"up":dn?"down":""}">${sg}${yen(Math.abs(df.amount))}円${pct}</div><div class="sub"><b>${cmpName(df)}</b>（比較元：${fdate(df.prevDate)}の記録）。評価額の変化で、売買や数量の修正も含みます${df.caution?"。除外している銘柄が前回と違うため、参考値です":""}</div>`}
+return`<div class="diff ${up?"up":dn?"down":""}">${sg}${mo(Math.abs(df.amount))}${pct}</div><div class="sub"><b>${cmpName(df)}</b>（比較元：${fdate(df.prevDate)}の記録）。評価額の変化で、売買や数量の修正も含みます${df.caution?"。除外している銘柄が前回と違うため、参考値です":""}</div>`}
 let gr={range:"30",sel:null};
 const CW=340,CH=214,CL=66,CR=14,CT=22,CB=28;
 const cdl=d=>d.slice(0,4)===todayJ().slice(0,4)?mdOf(d):fdate(d);
 const cxp=(x,span)=>{const W=CW-CL-CR;return span?CL+10+x/span*(W-20):CL+W/2};
 function niceStep(r){const e=Math.pow(10,Math.floor(Math.log10(r))),f=r/e;return(f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10)*e}
-function chartHtml(){const cs=chartSeries(S,gr.range,todayJ()),pts=cs.points;
+function chartHtml(){const cs0=chartSeries(S,gr.range,todayJ()),cs={...cs0,all:cs0.all.map(x=>({...x,total:toDisp(x.total)})),points:cs0.points.map(x=>({...x,total:toDisp(x.total)}))},pts=cs.points;
 const seg=`<div class="seg s5" role="group" aria-label="期間">${[["7","7日"],["30","30日"],["90","3か月"],["365","1年"],["all","全期間"]].map(([k,l])=>`<button data-a="grange" data-r="${k}" aria-pressed="${gr.range===k}">${l}</button>`).join("")}</div>`;
 if(!cs.all.length)return`${seg}<div class="sub" style="margin-top:10px">まだ記録がありません。価格の更新に成功すると、その日の合計評価額が保存され、ここに表示されます。</div>`;
 if(!pts.length)return`${seg}<div class="sub" style="margin-top:10px">この期間（${fdate(cs.start)}〜${fdate(cs.end)}）の記録はありません。「全期間」に切り替えると、これまでの記録を見られます。</div>`;
 const sel=pts.find(x=>x.date===gr.sel)||pts[pts.length-1];
 let lo=Math.min(...pts.map(x=>x.total)),hi=Math.max(...pts.map(x=>x.total));
-if(hi-lo<1){const pad=Math.max(1000,Math.abs(hi)*0.02);lo-=pad;hi+=pad}
+if(hi-lo<1){const pad=Math.max(curOk()?10:1000,Math.abs(hi)*0.02);lo-=pad;hi+=pad}
 const step=niceStep((hi-lo)/3);lo=Math.floor(lo/step)*step;hi=Math.ceil(hi/step)*step;if(lo<0&&pts.every(x=>x.total>=0))lo=0;
 const W=CW-CL-CR,H=CH-CT-CB,px=x=>cxp(x,cs.span),py=v=>CT+(hi-v)/(hi-lo)*H;
 const ticks=[];for(let v=lo;v<=hi+step/2;v+=step)ticks.push(v);
 const xt=[];if(cs.span===0)xt.push(0);else if(cs.span<=7)for(let i=0;i<=cs.span;i++)xt.push(i);else for(let i=0;i<=4;i++)xt.push(Math.round(i*cs.span/4));
-let g=ticks.map(v=>`<line class="cg" x1="${CL}" x2="${CW-CR}" y1="${py(v).toFixed(1)}" y2="${py(v).toFixed(1)}"/><text class="ct" x="${CL-6}" y="${(py(v)+3).toFixed(1)}" text-anchor="end">${yen(v)}</text>`).join("");
+let g=ticks.map(v=>`<line class="cg" x1="${CL}" x2="${CW-CR}" y1="${py(v).toFixed(1)}" y2="${py(v).toFixed(1)}"/><text class="ct" x="${CL-6}" y="${(py(v)+3).toFixed(1)}" text-anchor="end">${ntx(v)}</text>`).join("");
 g+=[...new Set(xt)].map(k=>`<text class="ct" x="${px(k).toFixed(1)}" y="${CH-8}" text-anchor="middle">${cs.span>150?(t=>t.slice(2).replace(/-/g,"/"))(dayAdd(cs.start,k)):mdOf(dayAdd(cs.start,k))}</text>`).join("");
 let path="";for(let i=0;i<pts.length-1;i++)if(pts[i+1].x-pts[i].x===1)path+=`<line class="cl" x1="${px(pts[i].x).toFixed(1)}" y1="${py(pts[i].total).toFixed(1)}" x2="${px(pts[i+1].x).toFixed(1)}" y2="${py(pts[i+1].total).toFixed(1)}"/>`;
 const dots=pts.map(x=>`<circle class="cd${x.date===sel.date?" on":""}" cx="${px(x.x).toFixed(1)}" cy="${py(x.total).toFixed(1)}" r="${x.date===sel.date?5.5:3.4}"/>`).join("");
 const prev=cs.all.filter(x=>x.date<sel.date).pop(),a=prev?sel.total-prev.total:null;
-const dl=prev?`<span class="${a>0?"up":a<0?"down":""}">${a>0?"+":a<0?"−":"±"}${yen(Math.abs(a))}円</span>（${prev.date===dayAdd(sel.date,-1)?"前日比":"前回記録比："+cdl(prev.date)+"の記録"}）`:"最初の記録です";
+const dl=prev?`<span class="${a>0?"up":a<0?"down":""}">${a>0?"+":a<0?"−":"±"}${fmtU(Math.abs(a))}</span>（${prev.date===dayAdd(sel.date,-1)?"前日比":"前回記録比："+cdl(prev.date)+"の記録"}）`:"最初の記録です";
 const gaps=pts.length>1&&pts.some((x,i)=>i&&x.x-pts[i-1].x>1);
-return`${seg}<div class="cread" aria-live="polite"><b>${cdl(sel.date)}　${yen(sel.total)}円</b><div class="sub">${dl}</div></div>
-<svg class="cv${pts.length>45?" dense":""}" viewBox="0 0 ${CW} ${CH}" role="img" aria-label="資産総額の推移の折れ線グラフ。点をタップすると、その日の金額が表示されます">${g}<text class="ct" x="${CL-6}" y="12" text-anchor="end">円</text>${path}${dots}<rect data-a="gplot" x="${CL-8}" y="${CT-8}" width="${W+16}" height="${H+16}" fill="transparent"/></svg>
+return`${seg}<div class="cread" aria-live="polite"><b>${cdl(sel.date)}　${fmtU(sel.total)}</b><div class="sub">${dl}</div></div>
+<svg class="cv${pts.length>45?" dense":""}" viewBox="0 0 ${CW} ${CH}" role="img" aria-label="資産総額の推移の折れ線グラフ。点をタップすると、その日の金額が表示されます">${g}<text class="ct" x="${CL-6}" y="12" text-anchor="end">${curOk()?"USD":"円"}</text>${path}${dots}<rect data-a="gplot" x="${CL-8}" y="${CT-8}" width="${W+16}" height="${H+16}" fill="transparent"/></svg>
 <div class="sub" style="font-size:12px">${pts.length===1?"記録は1日分です。記録が増えると、線でつながります。":"線でつながるのは、記録が連続した日だけです。"+(gaps?"記録のない日は空白で、補間していません。":"")}売買や数量の変更も反映されます。${gr.range==="90"?"3か月は直近90日分です。":gr.range==="365"?"1年は直近365日分です。":""}</div>`}
 function chartSect(){return`<h2>資産総額の推移</h2><div class="card" style="padding:12px 14px" id="chart">${chartHtml()}</div>`}
 const toastHtml=()=>toast?`<div class="toast" role="status">${esc(toast)}</div>`:"";
@@ -393,6 +407,7 @@ const df=histDiff(S,todayJ(),tot,syms(V.excluded));
 const bn=[];
 if(f&&f.error)bn.push(`価格を取得できませんでした：${esc(f.error)}（${jstTime(f.tried)}）。`+(f.okAt?`${jstTime(f.okAt)}に取得した価格などで計算しています。`:"取得済みの価格がありません。"));
 if(f&&!f.error&&f.missing&&f.missing.length)bn.push(`価格サービスから返ってこなかった銘柄：${esc(names(f.missing))}。設定でCoinGecko IDを確認するか、円単価を手入力してください。`);
+if(CUR==="USD"&&!curOk())bn.push("USDのレートがまだ取得できていません。いまは円で表示しています。「価格を更新」を押してください。");
 if(V.stale.length)bn.push(`前回取得した価格を使っている銘柄：${esc(names(V.stale))}。`);
 if(V.manual.length)bn.push(`手入力の価格を使っている銘柄：${esc(names(V.manual))}。`);
 if(V.qmiss.length)bn.push(`数量が未入力の銘柄：${esc(names(V.qmiss))}（合計に含まれません）。`);
@@ -400,16 +415,16 @@ const rows=S.coins.filter(c=>V.coin[c.id].qty>0||V.coin[c.id].qmiss).map(c=>({c,
 return`${toastHtml()}${saved?"":'<div class="warn">ブラウザに保存できませんでした。設定からバックアップを控えてください。</div>'}
 <h1>合計評価額${part?"（一部銘柄を除いた合計）":""}</h1>
 ${part?`<div class="warn" role="alert"><b>一部銘柄を除いた合計です。</b>価格が一度も取得・入力されていないため、合計に含めていない銘柄：<b>${esc(names(V.excluded))}</b></div>`:""}
-<div class="big">${yen(V.total)}<small>円</small></div>
+<div class="big">${bigMo(V.total)}</div>
 ${dh(df)}
 <div class="sub" style="margin-top:6px">${f&&f.okAt?"価格の取得："+jstTime(f.okAt):"価格は未取得です"}${S.asOf?"・数量の基準日："+fdate(S.asOf):""}</div>
 <button class="p" data-a="price" ${busy?"disabled":""}>${busy?"価格を取得中…":"価格を更新"}</button>
 ${bkBanner()}
 ${bn.map(b=>`<div class="warn" role="alert">${b}</div>`).join("")}
 ${chartSect()}
-<div class="two"><div class="card"><span class="sub">取引所</span><b>${yen(V.grp.exchange)}円</b></div><div class="card"><span class="sub">レンディング</span><b>${yen(V.grp.lending)}円</b></div></div>
-<h2>銘柄別</h2><div class="card">${rows.map(({c,i})=>{const st=i.status;return`<div class="row"><span>${esc(c.name)}<span class="tag">${esc(c.sym)}</span>${st==="stale"?'<span class="tag w">前回価格</span>':st==="manual"?'<span class="tag w">手入力</span>':st==="none"||st==="noid"?'<span class="tag w">価格なし</span>':""}</span><span class="amt">${i.price==null?"合計に含めず":yen(i.value)+"円"}</span><span class="s2">${i.qmiss?"数量未入力あり・":""}${qs(i.qty)} ${esc(c.sym)}</span><span class="s2">${i.price==null?"価格なし":"@"+pf(i.price)+"円"+(st==="stale"?"（"+jstTime(i.at)+"に取得）":st==="manual"?"（"+jstTime(i.at)+"に手入力）":"")}</span></div>`}).join("")}</div>
-<h2>サービス別</h2><div class="card">${S.services.map(s=>{const x=V.svc[s.id];return`<div class="row"><span>${esc(s.name)}<span class="tag">${GROUPS[s.group]}</span></span><span class="amt">${yen(x.value)}円</span>${x.excl.length?`<span class="s2" style="grid-column:1/-1">※${esc(names(x.excl))}は価格がないため含まれていません</span>`:""}</div>`}).join("")}</div>
+<div class="two"><div class="card"><span class="sub">取引所</span><b>${mo(V.grp.exchange)}</b></div><div class="card"><span class="sub">レンディング</span><b>${mo(V.grp.lending)}</b></div></div>
+<h2>銘柄別</h2><div class="card">${rows.map(({c,i})=>{const st=i.status;return`<div class="row"><span>${esc(c.name)}<span class="tag">${esc(c.sym)}</span>${st==="stale"?'<span class="tag w">前回価格</span>':st==="manual"?'<span class="tag w">手入力</span>':st==="none"||st==="noid"?'<span class="tag w">価格なし</span>':""}</span><span class="amt">${i.price==null?"合計に含めず":mo(i.value)}</span><span class="s2">${i.qmiss?"数量未入力あり・":""}${qs(i.qty)} ${esc(c.sym)}</span><span class="s2">${i.price==null?"価格なし":"@"+pfm(i.price)+(st==="stale"?"（"+jstTime(i.at)+"に取得）":st==="manual"?"（"+jstTime(i.at)+"に手入力）":"")}</span></div>`}).join("")}</div>
+<h2>サービス別</h2><div class="card">${S.services.map(s=>{const x=V.svc[s.id];return`<div class="row"><span>${esc(s.name)}<span class="tag">${GROUPS[s.group]}</span></span><span class="amt">${mo(x.value)}</span>${x.excl.length?`<span class="s2" style="grid-column:1/-1">※${esc(names(x.excl))}は価格がないため含まれていません</span>`:""}</div>`}).join("")}</div>
 ${ATTR}`}
 
 function adjPanel(){return`<div class="adj"><div class="lbl">増減する数量（${esc(cn(adj.c))}）</div><input id="adj-in" inputmode="decimal" autocomplete="off" placeholder="例：0.01" value="${esc(adj.val)}"><div class="pv" id="adj-pv">${adjPv()}</div><div class="two"><button class="p" data-a="adjplus">＋ 追加</button><button data-a="adjminus">− 減らす</button></div></div>`}
@@ -422,7 +437,7 @@ const V=valuate(S);
 return`${toastHtml()}<h1>保有数量${S.asOf?"（基準日 "+fdate(S.asOf)+"）":""}</h1><p class="sub">売買や報酬で数量が変わったら、数字を直してください。入力欄を離れると保存されます。</p>
 <div class="two" style="margin:0 0 14px"><button data-a="goadd">保有を追加</button><button data-a="gocsv">CSV</button></div>
 ${S.services.map(s=>{const h=S.holdings[s.id]||{},ids=Object.keys(h),rest=S.coins.filter(c=>!(c.id in h));
-return`<div class="card" style="margin-bottom:14px"><div class="hd"><span>${esc(s.name)}</span><span id="ss-${s.id}">${yen(V.svc[s.id].value)}円</span></div>
+return`<div class="card" style="margin-bottom:14px"><div class="hd"><span>${esc(s.name)}</span><span id="ss-${s.id}">${mo(V.svc[s.id].value)}</span></div>
 ${ids.map(c=>`<div class="qrow"><label for="q-${s.id}-${c}">${esc(cn(c))}</label><input id="q-${s.id}-${c}" class="q" data-s="${s.id}" data-c="${c}" type="text" inputmode="decimal" autocomplete="off" placeholder="未入力" value="${h[c]==null?"":esc(qdec(h[c]))}"><button class="pm" data-a="adjopen" data-s="${s.id}" data-c="${c}" aria-expanded="${!!(adj&&adj.s===s.id&&adj.c===c)}" aria-label="${esc(cn(c))}の数量を増減">±</button><button class="x" data-a="rm" data-s="${s.id}" data-c="${c}" aria-label="${esc(cn(c))}を削除">${armed==="rm-"+s.id+"-"+c?"削除":"×"}</button></div>${adj&&adj.s===s.id&&adj.c===c?adjPanel():""}`).join("")}
 ${rest.length?`<div class="add"><select id="ad-${s.id}" aria-label="追加する銘柄">${rest.map(c=>`<option value="${c.id}">${esc(cn(c.id))}</option>`).join("")}</select><button class="s" data-a="addh" data-s="${s.id}">追加</button></div>`:""}</div>`}).join("")}`}
 
@@ -496,16 +511,16 @@ function history(){
 const h=histSel&&S.history.find(x=>x.date===histSel);
 if(h){const df=histDiff(S,h.date,h.total,h.excluded);
 const notes=[];if(h.excluded.length)notes.push("価格がなく、合計に含めていない銘柄："+h.excluded.join("、"));if(h.stale.length)notes.push("前回取得した価格を使った銘柄："+h.stale.join("、"));if(h.manual.length)notes.push("手入力の価格を使った銘柄："+h.manual.join("、"));
-return`<button class="s" data-a="hback">← 履歴に戻る</button><h1 style="margin-top:12px">${fdate(h.date)}の記録（${jstTime(h.at)}保存）</h1><div class="big">${yen(h.total)}<small>円</small></div>${dh(df)}
+return`<button class="s" data-a="hback">← 履歴に戻る</button><h1 style="margin-top:12px">${fdate(h.date)}の記録（${jstTime(h.at)}保存）</h1><div class="big">${bigMo(h.total)}</div>${dh(df)}
 ${notes.map(n=>`<div class="warn">${esc(n)}</div>`).join("")}
-<div class="two"><div class="card"><span class="sub">取引所</span><b>${yen(h.exchange)}円</b></div><div class="card"><span class="sub">レンディング</span><b>${yen(h.lending)}円</b></div></div>
-<h2>サービス別</h2><div class="card">${h.svc.map(([n,v])=>`<div class="row"><span>${esc(n)}</span><span class="amt">${yen(v)}円</span></div>`).join("")}</div>
-<h2>銘柄別</h2><div class="card">${h.coin.map(([n,v])=>`<div class="row"><span>${esc(n)}</span><span class="amt">${yen(v)}円</span></div>`).join("")}</div>
+<div class="two"><div class="card"><span class="sub">取引所</span><b>${mo(h.exchange)}</b></div><div class="card"><span class="sub">レンディング</span><b>${mo(h.lending)}</b></div></div>
+<h2>サービス別</h2><div class="card">${h.svc.map(([n,v])=>`<div class="row"><span>${esc(n)}</span><span class="amt">${mo(v)}</span></div>`).join("")}</div>
+<h2>銘柄別</h2><div class="card">${h.coin.map(([n,v])=>`<div class="row"><span>${esc(n)}</span><span class="amt">${mo(v)}</span></div>`).join("")}</div>
 <button class="dg" style="width:100%;margin-top:18px" data-a="hdel" data-d="${h.date}">${armed==="hd-"+h.date?"もう一度押すと、この日の記録を削除":"この日の記録を削除"}</button>`}
 histSel=null;const rs=[...S.history].reverse();
 return`<h1>評価額の履歴</h1><p class="sub">価格の更新に成功した日の評価額を、日本時間の日付ごとに1件保存します。同じ日に更新すると、その日の記録が新しい内容に置き換わります。</p>
 ${rs.length?`<div class="card" style="margin-top:8px">${rs.map(r=>{const df=histDiff(S,r.date,r.total,r.excluded),sg=df?(df.amount>0?"+":df.amount<0?"−":"±"):"";
-return`<button class="hrow" data-a="hopen" data-d="${r.date}"><span><b>${fdate(r.date)}</b><br><span class="sub">${df?`${cmpName(df)}${df.prevIsYesterday?"":"（"+mdOf(df.prevDate)+"）"} <span class="${df.amount>0?"up":df.amount<0?"down":""}">${sg}${yen(Math.abs(df.amount))}円</span>${df.caution?"（参考値）":""}`:"最初の記録"}${r.excluded.length?"・一部除外":""}</span></span><span class="amt">${yen(r.total)}円</span></button>`}).join("")}</div><p class="sub">日付を押すと、内訳を確認できます。</p>`:'<p class="sub">まだ記録がありません。ホーム画面で価格の更新に成功すると、最初の記録が保存されます。</p>'}`}
+return`<button class="hrow" data-a="hopen" data-d="${r.date}"><span><b>${fdate(r.date)}</b><br><span class="sub">${df?`${cmpName(df)}${df.prevIsYesterday?"":"（"+mdOf(df.prevDate)+"）"} <span class="${df.amount>0?"up":df.amount<0?"down":""}">${sg}${mo(Math.abs(df.amount))}</span>${df.caution?"（参考値）":""}`:"最初の記録"}${r.excluded.length?"・一部除外":""}</span></span><span class="amt">${mo(r.total)}</span></button>`}).join("")}</div><p class="sub">日付を押すと、内訳を確認できます。</p>`:'<p class="sub">まだ記録がありません。ホーム画面で価格の更新に成功すると、最初の記録が保存されます。</p>'}`}
 
 function guideView(){const has=S.services.length>0;
 return`<div class="sub"><button class="s" data-a="guideback" style="width:auto;padding:6px 14px">‹ 戻る</button></div><h1>使い方ガイド</h1>
@@ -527,6 +542,8 @@ function themeGet(){try{const t=ST.getItem("cryptoHoldings.theme");return t==="l
 function themeApply(t){const r=document.documentElement;if(t==="light"||t==="dark")r.setAttribute("data-theme",t);else r.removeAttribute("data-theme");
 try{if(t==="auto")ST.removeItem("cryptoHoldings.theme");else ST.setItem("cryptoHoldings.theme",t)}catch(e){}
 const m=document.querySelector('meta[name="theme-color"]');if(m){const dark=t==="dark"||(t==="auto"&&window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches);m.setAttribute("content",dark?"#0f151b":"#eef1f4")}}
+function curSect(){const rt=FX?`1ドル＝${FX.r.toLocaleString("ja-JP",{maximumFractionDigits:2})}円${FX.at?"、"+jstTime(FX.at)+" 取得":""}`:"未取得です。「価格を更新」で取得します";
+return`<h2>通貨</h2><div class="card stack"><div class="lbl">表示する通貨</div><div class="seg" role="group" aria-label="通貨">${["JPY","USD"].map(k=>`<button data-a="cur" data-c="${k}" aria-pressed="${CUR===k}">${k}</button>`).join("")}</div><div class="sub">合計は選んだ通貨で表示します。USDは、価格を更新したときに取得した参考レートで、円の評価額を換算した参考値です。参考レート：${esc(rt)}。過去の記録も、いまのレートで換算して表示します。保存されるデータは円のままです。</div></div>`}
 function themeSect(){const cur=themeGet();return`<h2>表示</h2><div class="card stack"><div class="lbl">テーマ</div><div class="seg s3" role="group" aria-label="テーマ">${THEMES.map(([k,l])=>`<button data-a="theme" data-t="${k}" aria-pressed="${cur===k}">${l}</button>`).join("")}</div><div class="sub">「自動」は、iPhoneの外観（ライト／ダーク）に合わせます。</div></div>`}
 const FB_TYPES=[["bug","不具合"],["idea","ご意見・改善案"],["other","その他"]];
 const FB_MAX=2000;
@@ -542,7 +559,7 @@ return`${toastHtml()}<div><button class="bk" data-a="fbback">‹ ${FB_FROM[fbfro
 <button class="p" id="fbsend" data-a="fbsend" ${ok?"":"disabled"}>送信する</button>`}
 function settings(){
 const used=new Set();for(const s in S.holdings)for(const c in S.holdings[s])used.add(c);
-return`${toastHtml()}<h1>設定</h1>${themeSect()}
+return`${toastHtml()}<h1>設定</h1>${themeSect()}${curSect()}
 <h2>保有データ</h2><div class="card stack"><button data-a="goadd">保有を追加（手入力）</button><button data-a="gocsv">CSVの取り込み・書き出し</button><button data-a="guide">使い方ガイド</button></div>
 <h2>銘柄と価格</h2><p class="sub">価格は、CoinGeckoのIDで自動取得します。IDが空の銘柄や、自動取得できない銘柄は、円単価を手入力できます。自動取得に成功すると、手入力より新しい自動の価格が使われます。</p>
 <div class="card">${S.coins.map(c=>{const p=S.prices[c.id],cs=cand[c.id];return`<div class="cb"><input data-f="cname" data-c="${c.id}" value="${esc(c.name)}" aria-label="銘柄名"><div class="two2"><div><div class="lbl">CoinGecko ID</div><input data-f="cg" data-c="${c.id}" value="${esc(c.cg||"")}" placeholder="空欄＝手入力のみ" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="${esc(c.sym)}のCoinGecko ID"></div><div><div class="lbl">円単価（手入力）</div><input data-f="mp" data-c="${c.id}" inputmode="decimal" autocomplete="off" placeholder="例：0.013" value="${p&&p.src==="manual"?esc(String(p.jpy)):""}" aria-label="${esc(c.sym)}の円単価"></div></div>
@@ -566,7 +583,7 @@ $("#tabs").innerHTML=[["home","ホーム"],["history","履歴"],["qty","数量"]
 if(view!=="home")toast="";if(!keep)window.scrollTo(0,0)}
 
 async function refreshPrices(){if(busy||!S.services.length)return;busy=true;render(true);
-await fetchPrices(S,(u,o)=>fetch(u,o),nowIso(),apiKey());busy=false;persist();render(true)}
+await fetchPrices(S,(u,o)=>fetch(u,o),nowIso(),apiKey());if(lastFx){FX=lastFx;try{ST.setItem(FXKEY,JSON.stringify(FX))}catch(e){}}busy=false;persist();render(true)}
 function download(name,text,mime){const b=new Blob(["﻿"+text],{type:mime||"text/csv;charset=utf-8"}),u=URL.createObjectURL(b),a=document.createElement("a");a.href=u;a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(u);a.remove()},1500)}
 async function copyText(text,btn){try{await navigator.clipboard.writeText(text)}catch(_){const x=document.createElement("textarea");x.value=text;document.body.appendChild(x);x.select();try{document.execCommand("copy")}catch(e){}x.remove()}
 if(btn){const o=btn.textContent;btn.textContent="コピーしました";setTimeout(()=>{btn.textContent=o},1500)}}
@@ -589,6 +606,7 @@ else if(a==="grange"){gr.range=t.dataset.r;gr.sel=null;const c=$("#chart");if(c)
 else if(a==="gplot"){const cs=chartSeries(S,gr.range,todayJ());let d=t.dataset.d;
 if(!d&&cs.points.length){const sv=t.ownerSVGElement||t,r=sv.getBoundingClientRect(),X=(e.clientX-r.left)/r.width*CW,W=CW-CL-CR;let best=null,bd=1e9;for(const q of cs.points){const x=cxp(q.x,cs.span),dd=Math.abs(x-X);if(dd<bd){bd=dd;best=q}}d=best&&best.date}
 if(d){gr.sel=d;const c=$("#chart");if(c)c.innerHTML=chartHtml()}}
+else if(a==="cur"){CUR=t.dataset.c==="USD"?"USD":"JPY";try{ST.setItem(CURKEY,CUR)}catch(e){}render(true);if(CUR==="USD"&&!curOk()&&S.services.length)refreshPrices()}
 else if(a==="theme"){themeApply(t.dataset.t);render(true)}
 else if(a==="fbopen"){if(!safeFormUrl(FEEDBACK_URL))return;fb={type:"bug",text:""};if(view!=="fb")fbfrom=view;goView("fb")}
 else if(a==="fbback"){goView(fbfrom)}
@@ -653,7 +671,7 @@ else if(t.id==="adj-in"&&adj){adj.val=t.value;const pv=$("#adj-pv");if(pv)pv.inn
 else if(t.id==="csvt")cs.text=t.value});
 document.addEventListener("change",async e=>{const t=e.target;
 if(t.classList.contains("q")){const p=parseQty(t.value);if(!p.ok){toast="数字として読めません。数量を確認してください";render(true);return}
-(S.holdings[t.dataset.s]=S.holdings[t.dataset.s]||{})[t.dataset.c]=p.v;afterChange();t.value=p.dec==null?"":p.dec;const V=valuate(S),el=$("#ss-"+t.dataset.s);if(el)el.textContent=yen(V.svc[t.dataset.s].value)+"円"}
+(S.holdings[t.dataset.s]=S.holdings[t.dataset.s]||{})[t.dataset.c]=p.v;afterChange();t.value=p.dec==null?"":p.dec;const V=valuate(S),el=$("#ss-"+t.dataset.s);if(el)el.textContent=mo(V.svc[t.dataset.s].value)}
 else if(t.dataset.f==="cname"){const c=S.coins.find(x=>x.id===t.dataset.c);if(c&&t.value.trim()){c.name=t.value.trim();persist()}}
 else if(t.dataset.f==="cg"){const c=S.coins.find(x=>x.id===t.dataset.c),v=t.value.trim();if(!c)return;if(v&&!CGRE.test(v)){t.value=c.cg||"";toast="IDの形式が正しくありません";render(true);return}c.cg=v||null;persist()}
 else if(t.dataset.f==="mp"){const c=S.coins.find(x=>x.id===t.dataset.c);if(!c)return;const p=parseQty(t.value),n=p.dec==null?null:Number(p.dec);
