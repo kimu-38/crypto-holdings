@@ -10,6 +10,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=2">
 <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png?v=2">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2">
+<script>try{var __t=localStorage.getItem("cryptoHoldings.theme");if(__t==="light"||__t==="dark")document.documentElement.setAttribute("data-theme",__t)}catch(e){}</script>
 <title>保有資産メモ</title>
 <style>
 :root{--bg:#eef1f4;--card:#fff;--ink:#14202b;--mute:#5d6b78;--line:#d6dde4;--acc:#1f4fd8;--accink:#fff;--bar:#c9d6f7;--up:#0a7a48;--down:#b42318;--warn:#fff4d6;--warnink:#6b4a00;
@@ -53,6 +54,14 @@ input,select,textarea{font:inherit;font-size:16px;color:var(--ink);background:va
 .qrow{display:grid;grid-template-columns:minmax(0,1fr) 142px 34px 34px;gap:8px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line)}
 .qrow input{text-align:right;font-size:17px;padding-left:8px;padding-right:8px;min-height:46px;font-variant-numeric:tabular-nums}
 .qrow .x{min-height:40px;padding:0;color:var(--mute)}
+.seg.s3{grid-template-columns:repeat(3,1fr)}
+.rad{display:grid;grid-template-columns:1fr 26px;align-items:center;gap:10px;width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;min-height:54px;padding:0 14px;font-size:17px;font-weight:400;color:var(--ink)}
+.rad:last-child{border-bottom:0}
+.rad i{width:24px;height:24px;border-radius:50%;border:2px solid var(--mute);display:block}
+.rad[aria-checked="true"] i{border-color:var(--acc);background:radial-gradient(var(--acc) 0 38%,transparent 42%)}
+textarea.fbt{min-height:200px;width:100%;font-size:17px;resize:vertical}
+.cnt{text-align:right}
+.lnk{display:grid;grid-template-columns:1fr auto;align-items:center;width:100%;text-align:left;font-size:17px;font-weight:400;min-height:54px;padding:0 14px;border:0;background:transparent;color:var(--ink);border-radius:0}
 .gst{display:grid;grid-template-columns:34px 1fr;gap:12px;padding:14px;border-bottom:1px solid var(--line)}.gst:last-child{border-bottom:0}
 .gn{width:34px;height:34px;border-radius:50%;background:var(--acc);color:var(--accink);display:grid;place-items:center;font-weight:700}
 .gst b{display:block;font-size:17px;margin-bottom:2px}.gex b{display:inline;font-size:inherit;margin:0}.gst p{margin:4px 0 0;font-size:15px}
@@ -313,7 +322,7 @@ if(x.protocol!=="https:"||x.username||x.password||!x.hostname.includes("."))retu
 //CORE_END
 
 let ST;try{ST=window.localStorage;ST.getItem(KEY)}catch(e){const m={};ST={getItem:k=>m[k]??null,setItem:(k,v)=>{m[k]=v},removeItem:k=>{delete m[k]}}}
-let adj=null,gfrom="home";
+let adj=null,gfrom="home",fb={type:"bug",text:""};
 let S=load(ST),view="home",histSel=null,busy=false,armed="",toast="",saved=true,impText="",cand={},candMsg={};
 const AF0=()=>({svc:"",group:"exchange",other:false,coinOther:false,q:"",sel:null,qty:"",res:[],online:null,onlineMsg:"",err:"",done:null});let af=AF0();
 let cs={text:"",plan:null};
@@ -508,11 +517,26 @@ return`<div class="sub"><button class="s" data-a="guideback" style="width:auto;p
 <h2>大切なこと</h2>
 <div class="card stack"><div class="sub">データは、この端末のブラウザの中にだけ保存され、どこにも送られません。そのため、ホーム画面のアイコンを削除したり、機種変更をしたりすると、データも失われます。設定の「バックアップ」で、ときどき保存してください。</div></div>
 ${has?'<button class="p" data-a="guideback">閉じる</button>':'<button class="p" data-a="goadd">手入力で登録を始める</button>'}${ATTR}`}
-function feedbackSect(){const u=safeFormUrl(FEEDBACK_URL);if(!u)return"";
-return`<h2>ご意見・不具合報告</h2><div class="card stack"><div class="sub">使いにくい点や不具合を、フォームから送れます。フォームは別のサイトで開きます。</div><a class="lk" href="${esc(u)}" target="_blank" rel="noopener noreferrer">ご意見・不具合を送る</a><div class="sub">残高・保有数量・APIキー・バックアップの内容は、フォームに自動では送られません。ご自身でも、金額・数量・パスワード・APIキーは書かないでください。</div></div>`}
+const THEMES=[["light","ライト"],["dark","ダーク"],["auto","自動"]];
+function themeGet(){try{const t=ST.getItem("cryptoHoldings.theme");return t==="light"||t==="dark"?t:"auto"}catch(e){return"auto"}}
+function themeApply(t){const r=document.documentElement;if(t==="light"||t==="dark")r.setAttribute("data-theme",t);else r.removeAttribute("data-theme");
+try{if(t==="auto")ST.removeItem("cryptoHoldings.theme");else ST.setItem("cryptoHoldings.theme",t)}catch(e){}
+const m=document.querySelector('meta[name="theme-color"]');if(m){const dark=t==="dark"||(t==="auto"&&window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches);m.setAttribute("content",dark?"#0f151b":"#eef1f4")}}
+function themeSect(){const cur=themeGet();return`<h2>表示</h2><div class="card stack"><div class="lbl">テーマ</div><div class="seg s3" role="group" aria-label="テーマ">${THEMES.map(([k,l])=>`<button data-a="theme" data-t="${k}" aria-pressed="${cur===k}">${l}</button>`).join("")}</div><div class="sub">「自動」は、iPhoneの外観（ライト／ダーク）に合わせます。</div></div>`}
+const FB_TYPES=[["bug","不具合"],["idea","ご意見・改善案"],["other","その他"]];
+const FB_MAX=2000;
+function feedbackSect(){if(!safeFormUrl(FEEDBACK_URL))return"";
+return`<h2>ご意見・不具合報告</h2><div class="card"><button class="lnk" data-a="fbopen"><span>ご意見・不具合報告</span><span class="sub">›</span></button></div>`}
+function feedbackView(){const ok=fb.text.trim().length>0;
+return`${toastHtml()}<div class="sub"><button class="s" data-a="fbback" style="width:auto;padding:6px 14px">‹ 設定</button></div><h1>ご意見・不具合報告</h1>
+<h2>種類</h2><div class="card" role="radiogroup" aria-label="種類">${FB_TYPES.map(([k,l])=>`<button class="rad" role="radio" aria-checked="${fb.type===k}" data-a="fbtype" data-k="${k}"><span>${l}</span><i></i></button>`).join("")}</div>
+<h2>詳しい内容</h2><div class="card stack"><textarea id="fbt" class="fbt" maxlength="${FB_MAX}" placeholder="どの画面で、何をしたら、どうなったかを書いてください">${esc(fb.text)}</textarea><div class="sub cnt" id="fbc">${fb.text.length} / ${FB_MAX}</div></div>
+<p class="sub" style="margin-top:10px">残高・保有数量・APIキー・バックアップの内容は、自動では送られません。パスワードや大事な情報は、書かないでください。「送信する」を押すと、書いた内容がコピーされ、フォームが別のサイトで開きます。フォームに貼り付けて送ってください。</p>
+<button class="p" id="fbsend" data-a="fbsend" ${ok?"":"disabled"}>送信する</button>`}
 function settings(){
 const used=new Set();for(const s in S.holdings)for(const c in S.holdings[s])used.add(c);
-return`${toastHtml()}<h1>保有データ</h1><div class="card stack"><button data-a="goadd">保有を追加（手入力）</button><button data-a="gocsv">CSVの取り込み・書き出し</button><button data-a="guide">使い方ガイド</button></div>
+return`${toastHtml()}<h1>設定</h1>${themeSect()}
+<h2>保有データ</h2><div class="card stack"><button data-a="goadd">保有を追加（手入力）</button><button data-a="gocsv">CSVの取り込み・書き出し</button><button data-a="guide">使い方ガイド</button></div>
 <h2>銘柄と価格</h2><p class="sub">価格は、CoinGeckoのIDで自動取得します。IDが空の銘柄や、自動取得できない銘柄は、円単価を手入力できます。自動取得に成功すると、手入力より新しい自動の価格が使われます。</p>
 <div class="card">${S.coins.map(c=>{const p=S.prices[c.id],cs=cand[c.id];return`<div class="cb"><input data-f="cname" data-c="${c.id}" value="${esc(c.name)}" aria-label="銘柄名"><div class="two2"><div><div class="lbl">CoinGecko ID</div><input data-f="cg" data-c="${c.id}" value="${esc(c.cg||"")}" placeholder="空欄＝手入力のみ" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="${esc(c.sym)}のCoinGecko ID"></div><div><div class="lbl">円単価（手入力）</div><input data-f="mp" data-c="${c.id}" inputmode="decimal" autocomplete="off" placeholder="例：0.013" value="${p&&p.src==="manual"?esc(String(p.jpy)):""}" aria-label="${esc(c.sym)}の円単価"></div></div>
 <div class="sub">${esc(c.sym)}・現在の価格：${p?pf(p.jpy)+"円（"+(p.src==="manual"?"手入力":"自動取得")+"、"+jstTime(p.at)+"）":"なし"}</div>
@@ -528,8 +552,8 @@ ${feedbackSect()}
 ${ATTR}</div>
 <h2>この端末のデータを削除</h2><div class="card stack"><div class="sub">共有の端末などで使った場合に、保存したデータをすべて消します。先にバックアップを取ってください。</div><button class="dg" data-a="wipe">${armed==="wipe"?"もう一度押すと、すべて削除":"すべて削除"}</button></div>`}
 
-function render(keep){const a=$("#app");a.innerHTML=view==="home"?home():view==="qty"?qty():view==="history"?history():view==="add"?addView():view==="csv"?csvView():view==="guide"?guideView():settings();
-const tab=view==="add"||view==="csv"?"qty":view==="guide"?(gfrom==="home"?"home":"settings"):view;
+function render(keep){const a=$("#app");a.innerHTML=view==="home"?home():view==="qty"?qty():view==="history"?history():view==="add"?addView():view==="csv"?csvView():view==="guide"?guideView():view==="fb"?feedbackView():settings();
+const tab=view==="add"||view==="csv"?"qty":view==="guide"?(gfrom==="home"?"home":"settings"):view==="fb"?"settings":view;
 $("#tabs").innerHTML=[["home","ホーム"],["history","履歴"],["qty","数量"],["settings","設定"]].map(([k,l])=>`<button data-tab="${k}" ${tab===k?'aria-current="page"':""}>${l}</button>`).join("");
 if(view!=="home")toast="";if(!keep)window.scrollTo(0,0)}
 
@@ -557,6 +581,13 @@ else if(a==="grange"){gr.range=t.dataset.r;gr.sel=null;const c=$("#chart");if(c)
 else if(a==="gplot"){const cs=chartSeries(S,gr.range,todayJ());let d=t.dataset.d;
 if(!d&&cs.points.length){const sv=t.ownerSVGElement||t,r=sv.getBoundingClientRect(),X=(e.clientX-r.left)/r.width*CW,W=CW-CL-CR;let best=null,bd=1e9;for(const q of cs.points){const x=cxp(q.x,cs.span),dd=Math.abs(x-X);if(dd<bd){bd=dd;best=q}}d=best&&best.date}
 if(d){gr.sel=d;const c=$("#chart");if(c)c.innerHTML=chartHtml()}}
+else if(a==="theme"){themeApply(t.dataset.t);render(true)}
+else if(a==="fbopen"){if(!safeFormUrl(FEEDBACK_URL))return;fb={type:"bug",text:""};goView("fb")}
+else if(a==="fbback"){goView("settings")}
+else if(a==="fbtype"){fb.type=t.dataset.k;render(true)}
+else if(a==="fbsend"){const u=safeFormUrl(FEEDBACK_URL);if(!u||!fb.text.trim())return;
+const label=(FB_TYPES.find(x=>x[0]===fb.type)||FB_TYPES[2])[1];const txt="【"+label+"】\n"+fb.text.trim();
+const cp=copyText(txt);window.open(u,"_blank","noopener,noreferrer");await cp;toast="内容をコピーしました。開いたフォームに貼り付けて送信してください";render(true)}
 else if(a==="guide"){gfrom=view==="settings"?"settings":"home";goView("guide")}
 else if(a==="guideback"){goView(gfrom)}
 else if(a==="goadd"){toast="";af=AF0();goView("add")}
@@ -609,6 +640,7 @@ document.addEventListener("input",e=>{const t=e.target;
 if(t.id==="af-svc"){af.svc=t.value;af.err="";const ex=S.services.find(s=>norm(s.name)===norm(af.svc));if(ex)af.group=ex.group;const g=$("#grpseg");if(g)g.innerHTML=grpHtml();updQ()}
 else if(t.id==="af-q"){af.q=t.value;af.online=null;af.onlineMsg="";$("#cr").innerHTML=crHtml()}
 else if(t.id==="af-qty"){af.qty=t.value;if(af.err){af.err="";updQ()}}
+else if(t.id==="fbt"){fb.text=t.value;const c=$("#fbc");if(c)c.textContent=fb.text.length+" / "+FB_MAX;const b=$("#fbsend");if(b)b.disabled=!fb.text.trim()}
 else if(t.id==="adj-in"&&adj){adj.val=t.value;const pv=$("#adj-pv");if(pv)pv.innerHTML=adjPv()}
 else if(t.id==="csvt")cs.text=t.value});
 document.addEventListener("change",async e=>{const t=e.target;
