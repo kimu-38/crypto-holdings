@@ -53,6 +53,11 @@ input,select,textarea{font:inherit;font-size:16px;color:var(--ink);background:va
 .qrow{display:grid;grid-template-columns:minmax(0,1fr) 142px 34px 34px;gap:8px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line)}
 .qrow input{text-align:right;font-size:17px;padding-left:8px;padding-right:8px;min-height:46px;font-variant-numeric:tabular-nums}
 .qrow .x{min-height:40px;padding:0;color:var(--mute)}
+.gst{display:grid;grid-template-columns:34px 1fr;gap:12px;padding:14px;border-bottom:1px solid var(--line)}.gst:last-child{border-bottom:0}
+.gn{width:34px;height:34px;border-radius:50%;background:var(--acc);color:var(--accink);display:grid;place-items:center;font-weight:700}
+.gst b{display:block;font-size:17px;margin-bottom:2px}.gex b{display:inline;font-size:inherit;margin:0}.gst p{margin:4px 0 0;font-size:15px}
+.gex{margin-top:6px;padding:8px 10px;border-radius:10px;background:var(--bg);font-size:14px}
+a.lk{display:block;text-align:center;text-decoration:none;border:1px solid var(--line);border-radius:12px;padding:13px;font-size:17px;font-weight:600;color:var(--acc);background:var(--card)}
 .qrow .pm{min-height:40px;padding:0;font-size:18px;font-weight:700}
 .adj{padding:10px 14px 12px;border-bottom:1px solid var(--line);background:var(--bg)}
 .adj input{font-size:18px;min-height:46px;text-align:right}
@@ -106,6 +111,11 @@ details summary{padding:10px 14px;cursor:pointer;min-height:44px}
 <div id="app"></div>
 <nav class="tabs" id="tabs"></nav>
 <script>
+// ===== ご意見・不具合報告フォームのURL（ここ1か所だけ書き換えます）=====
+// 例：const FEEDBACK_URL="https://forms.gle/xxxxxxxx";  空のままなら、設定にリンクは表示されません。
+const FEEDBACK_URL="";
+// ======================================================================
+
 //CORE_START
 const KEY="cryptoHoldings.v2",AK="cryptoHoldings.apikey";
 const GROUPS={exchange:"取引所",lending:"レンディング"};
@@ -297,10 +307,13 @@ if(bk.snooze){const sd=bkDays(bk.snooze,nowMs);if(sd!==null&&sd<BK_SNOOZE&&Date.
 if(!bk.at)return{show:true,never:true,days:null};
 const d=bkDays(bk.at,nowMs);if(d===null)return{show:true,never:true,days:null};
 return d>=BK_DAYS?{show:true,never:false,days:d}:{show:false}}
+function safeFormUrl(u){if(typeof u!=="string")return null;const t=u.trim();if(!t||/[\s<>"'`\\]/.test(t))return null;
+let x;try{x=new URL(t)}catch(e){return null}
+if(x.protocol!=="https:"||x.username||x.password||!x.hostname.includes("."))return null;return x.href}
 //CORE_END
 
 let ST;try{ST=window.localStorage;ST.getItem(KEY)}catch(e){const m={};ST={getItem:k=>m[k]??null,setItem:(k,v)=>{m[k]=v},removeItem:k=>{delete m[k]}}}
-let adj=null;
+let adj=null,gfrom="home";
 let S=load(ST),view="home",histSel=null,busy=false,armed="",toast="",saved=true,impText="",cand={},candMsg={};
 const AF0=()=>({svc:"",group:"exchange",other:false,coinOther:false,q:"",sel:null,qty:"",res:[],online:null,onlineMsg:"",err:"",done:null});let af=AF0();
 let cs={text:"",plan:null};
@@ -356,6 +369,7 @@ const toastHtml=()=>toast?`<div class="toast" role="status">${esc(toast)}</div>`
 function home(){
 if(!S.services.length)return`${toastHtml()}<h1>はじめに</h1><div class="big" style="font-size:28px;margin-top:6px">保有資産を登録しましょう</div>
 <p class="sub">取引所やレンディングにある仮想通貨の数量を登録すると、日本円の評価額を合計して表示します。取引所のログイン情報は不要です。</p>
+<button class="s" data-a="guide" style="width:100%;font-size:17px;margin-top:6px">初めての方へ（使い方を見る）</button>
 <button class="p" data-a="goadd">手入力で登録</button><button class="p2" data-a="gocsv">CSVを取り込む</button>
 <p class="sub" style="margin-top:14px">以前のバックアップ（JSON）をお持ちの方は、「設定」の「データの取り込み」から復元できます。</p>
 <div class="warn">データはこの端末のブラウザの中にだけ保存され、サーバーには送りません。ブラウザのデータを消すと失われるので、設定からバックアップを控えてください。</div>
@@ -479,9 +493,26 @@ return`<h1>評価額の履歴</h1><p class="sub">価格の更新に成功した�
 ${rs.length?`<div class="card" style="margin-top:8px">${rs.map(r=>{const df=histDiff(S,r.date,r.total,r.excluded),sg=df?(df.amount>0?"+":df.amount<0?"−":"±"):"";
 return`<button class="hrow" data-a="hopen" data-d="${r.date}"><span><b>${fdate(r.date)}</b><br><span class="sub">${df?`${cmpName(df)}${df.prevIsYesterday?"":"（"+mdOf(df.prevDate)+"）"} <span class="${df.amount>0?"up":df.amount<0?"down":""}">${sg}${yen(Math.abs(df.amount))}円</span>${df.caution?"（参考値）":""}`:"最初の記録"}${r.excluded.length?"・一部除外":""}</span></span><span class="amt">${yen(r.total)}円</span></button>`}).join("")}</div><p class="sub">日付を押すと、内訳を確認できます。</p>`:'<p class="sub">まだ記録がありません。ホーム画面で価格の更新に成功すると、最初の記録が保存されます。</p>'}`}
 
+function guideView(){const has=S.services.length>0;
+return`<div class="sub"><button class="s" data-a="guideback" style="width:auto;padding:6px 14px">‹ 戻る</button></div><h1>使い方ガイド</h1>
+<p class="sub">取引所に預けている仮想通貨の数量を入れると、日本円の合計がわかります。ログイン情報やAPIキーは要りません。以下の数字は、すべて説明用の架空の例です。</p>
+<div class="card" style="margin-top:12px">
+<div class="gst"><div class="gn">1</div><div><b>取引所を選ぶ</b><p>「保有を追加」を開き、保有している取引所をタップします。見つからなければ「その他（自由に入力）」から名前を入れます。</p><div class="gex">例：<b>bitFlyer</b> をタップ</div></div></div>
+<div class="gst"><div class="gn">2</div><div><b>銘柄と数量を入力</b><p>銘柄をタップして、数量を入れ、「保存」を押します。タップしただけでは登録されません。続けて同じ取引所の別の銘柄を入れるときは、「同じ取引所でもう1銘柄追加」を使います。</p><div class="gex">例：<b>BTC</b> をタップ → 数量に <b>0.05</b> → 保存<br>続けて <b>ETH</b> → <b>0.8</b> → 保存</div></div></div>
+<div class="gst"><div class="gn">3</div><div><b>ホームで評価額を確認</b><p>ホームの「価格を更新」を押すと、最新の価格で、円の合計評価額が出ます。取引所ごとの小計や、日ごとの推移のグラフも見られます。</p><div class="gex">例：合計評価額 <b>1,234,567円</b>（架空の数字です）</div></div></div>
+</div>
+<h2>iPhoneのホーム画面に追加して使う場合</h2>
+<div class="card stack"><div class="sub">先にホーム画面に追加してから、保有数量を登録してください。</div>
+<div class="gex" style="margin-top:0">① Safariでこのアプリを開く<br>② 共有ボタン →「ホーム画面に追加」<br>③ <b>ホーム画面にできたアイコンから開く</b><br>④ そこで、上の3ステップで保有数量を登録する</div>
+<div class="sub">Safariで開いたときと、ホーム画面のアイコンから開いたときでは、データの保存場所が別です。先にSafariで登録すると、ホーム画面のアプリには入っていません。もしSafariで登録してしまったときは、設定の「バックアップ」で書き出し、ホーム画面のアプリの「データの取り込み」で戻せます。</div></div>
+<h2>大切なこと</h2>
+<div class="card stack"><div class="sub">データは、この端末のブラウザの中にだけ保存され、どこにも送られません。そのため、ホーム画面のアイコンを削除したり、機種変更をしたりすると、データも失われます。設定の「バックアップ」で、ときどき保存してください。</div></div>
+${has?'<button class="p" data-a="guideback">閉じる</button>':'<button class="p" data-a="goadd">手入力で登録を始める</button>'}${ATTR}`}
+function feedbackSect(){const u=safeFormUrl(FEEDBACK_URL);if(!u)return"";
+return`<h2>ご意見・不具合報告</h2><div class="card stack"><div class="sub">使いにくい点や不具合を、フォームから送れます。フォームは別のサイトで開きます。</div><a class="lk" href="${esc(u)}" target="_blank" rel="noopener noreferrer">ご意見・不具合を送る</a><div class="sub">残高・保有数量・APIキー・バックアップの内容は、フォームに自動では送られません。ご自身でも、金額・数量・パスワード・APIキーは書かないでください。</div></div>`}
 function settings(){
 const used=new Set();for(const s in S.holdings)for(const c in S.holdings[s])used.add(c);
-return`${toastHtml()}<h1>保有データ</h1><div class="card stack"><button data-a="goadd">保有を追加（手入力）</button><button data-a="gocsv">CSVの取り込み・書き出し</button></div>
+return`${toastHtml()}<h1>保有データ</h1><div class="card stack"><button data-a="goadd">保有を追加（手入力）</button><button data-a="gocsv">CSVの取り込み・書き出し</button><button data-a="guide">使い方ガイド</button></div>
 <h2>銘柄と価格</h2><p class="sub">価格は、CoinGeckoのIDで自動取得します。IDが空の銘柄や、自動取得できない銘柄は、円単価を手入力できます。自動取得に成功すると、手入力より新しい自動の価格が使われます。</p>
 <div class="card">${S.coins.map(c=>{const p=S.prices[c.id],cs=cand[c.id];return`<div class="cb"><input data-f="cname" data-c="${c.id}" value="${esc(c.name)}" aria-label="銘柄名"><div class="two2"><div><div class="lbl">CoinGecko ID</div><input data-f="cg" data-c="${c.id}" value="${esc(c.cg||"")}" placeholder="空欄＝手入力のみ" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="${esc(c.sym)}のCoinGecko ID"></div><div><div class="lbl">円単価（手入力）</div><input data-f="mp" data-c="${c.id}" inputmode="decimal" autocomplete="off" placeholder="例：0.013" value="${p&&p.src==="manual"?esc(String(p.jpy)):""}" aria-label="${esc(c.sym)}の円単価"></div></div>
 <div class="sub">${esc(c.sym)}・現在の価格：${p?pf(p.jpy)+"円（"+(p.src==="manual"?"手入力":"自動取得")+"、"+jstTime(p.at)+"）":"なし"}</div>
@@ -491,13 +522,14 @@ ${candMsg[c.id]?`<div class="sub">${esc(candMsg[c.id])}</div>`:""}${cs?`<div cla
 <h2>データの取り込み（JSON）</h2><div class="card stack"><div class="sub">バックアップのJSONを貼り付けるか、ファイルを選んで取り込みます。サービス・銘柄・数量が置き換わります。バックアップに履歴が入っていれば、履歴も置き換わります（入っていなければ、今の履歴は残ります）。</div><textarea id="rt" placeholder="ここに貼り付け">${esc(impText)}</textarea><input id="rf" type="file" accept=".json,application/json,text/plain"><button class="dg" data-a="restore">${armed==="res"?"もう一度押すと、置き換えて取り込み":"取り込む"}</button><div id="rm" class="sub" role="status"></div></div>
 <h2>バックアップ</h2><div class="card stack"><div class="sub">数量・価格・履歴を、自分だけが見られる場所に保管してください。ファイルで保存すると、iPhoneの「ファイル」やiCloud Driveに残せます。</div><div class="sub" id="bkl">${bkLine()}</div><button class="p" data-a="bkfile">ファイルに保存</button><div class="sub">または、文字をコピーして、メモなどに貼り付けて保管します。</div><textarea id="bt" readonly>${esc(JSON.stringify(S,null,2))}</textarea><button data-a="copy">コピー</button></div>
 <h2>CoinGecko APIキー（任意）</h2><div class="card stack"><div class="sub">通常は不要です。ご自身のDemoキーをお持ちの場合や、無料でもキーが必要になった場合だけ入力します。この端末にだけ保存され、バックアップには含まれません。</div><input id="ak" type="password" autocomplete="off" autocapitalize="off" placeholder="空欄でOK" value="${esc(apiKey())}" aria-label="APIキー"></div>
+${feedbackSect()}
 <h2>このアプリについて</h2><div class="card stack"><div class="sub"><b>目的と免責：</b>各サービスに預けた仮想通貨の数量から、日本円の評価額を合計して表示するメモです。投資の助言ではありません。価格はCoinGeckoが提供する参考値で、正確さや即時性は保証されません。仮想通貨の価格は大きく変動します。実際の残高や評価額は、各サービスの画面で確認してください。</div>
 <div class="sub"><b>データの扱い：</b>数量・履歴・設定は、この端末のブラウザの中にだけ保存され、このアプリの運営者を含め誰にも送られません。価格の取得時にCoinGeckoへ送るのは、銘柄のIDだけです（接続元のIPアドレスは相手に伝わります）。ブラウザのデータを消す、または別のブラウザやホーム画面のアプリで開くと、データは見えなくなります。Safariとホーム画面のアプリでは保存場所が別です。</div>
 ${ATTR}</div>
 <h2>この端末のデータを削除</h2><div class="card stack"><div class="sub">共有の端末などで使った場合に、保存したデータをすべて消します。先にバックアップを取ってください。</div><button class="dg" data-a="wipe">${armed==="wipe"?"もう一度押すと、すべて削除":"すべて削除"}</button></div>`}
 
-function render(keep){const a=$("#app");a.innerHTML=view==="home"?home():view==="qty"?qty():view==="history"?history():view==="add"?addView():view==="csv"?csvView():settings();
-const tab=view==="add"||view==="csv"?"qty":view;
+function render(keep){const a=$("#app");a.innerHTML=view==="home"?home():view==="qty"?qty():view==="history"?history():view==="add"?addView():view==="csv"?csvView():view==="guide"?guideView():settings();
+const tab=view==="add"||view==="csv"?"qty":view==="guide"?(gfrom==="home"?"home":"settings"):view;
 $("#tabs").innerHTML=[["home","ホーム"],["history","履歴"],["qty","数量"],["settings","設定"]].map(([k,l])=>`<button data-tab="${k}" ${tab===k?'aria-current="page"':""}>${l}</button>`).join("");
 if(view!=="home")toast="";if(!keep)window.scrollTo(0,0)}
 
@@ -525,6 +557,8 @@ else if(a==="grange"){gr.range=t.dataset.r;gr.sel=null;const c=$("#chart");if(c)
 else if(a==="gplot"){const cs=chartSeries(S,gr.range,todayJ());let d=t.dataset.d;
 if(!d&&cs.points.length){const sv=t.ownerSVGElement||t,r=sv.getBoundingClientRect(),X=(e.clientX-r.left)/r.width*CW,W=CW-CL-CR;let best=null,bd=1e9;for(const q of cs.points){const x=cxp(q.x,cs.span),dd=Math.abs(x-X);if(dd<bd){bd=dd;best=q}}d=best&&best.date}
 if(d){gr.sel=d;const c=$("#chart");if(c)c.innerHTML=chartHtml()}}
+else if(a==="guide"){gfrom=view==="settings"?"settings":"home";goView("guide")}
+else if(a==="guideback"){goView(gfrom)}
 else if(a==="goadd"){toast="";af=AF0();goView("add")}
 else if(a==="gocsv"){toast="";cs={text:"",plan:null};goView("csv")}
 else if(a==="grp"){af.group=t.dataset.g;af.err="";$("#grpseg").innerHTML=grpHtml()}
