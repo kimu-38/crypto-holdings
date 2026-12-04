@@ -54,12 +54,17 @@ input,select,textarea{font:inherit;font-size:16px;color:var(--ink);background:va
 .qrow{display:grid;grid-template-columns:minmax(0,1fr) 142px 34px 34px;gap:8px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line)}
 .qrow input{text-align:right;font-size:17px;padding-left:8px;padding-right:8px;min-height:46px;font-variant-numeric:tabular-nums}
 .qrow .x{min-height:40px;padding:0;color:var(--mute)}
+.ttl{font-size:30px;font-weight:800;margin:6px 0 4px;color:var(--ink)}
+.bk{display:inline-flex;align-items:center;gap:4px;border:0;background:transparent;color:var(--acc);font-size:18px;font-weight:500;min-height:44px;padding:0;width:auto}
+.fbfoot{display:flex;flex-wrap:nowrap;justify-content:center;align-items:center;gap:6px;margin:28px 0 12px;font-size:12.5px;color:var(--mute);white-space:nowrap}
+.fbfoot .beta{border:1px solid var(--line);border-radius:999px;padding:3px 10px;color:var(--acc);font-weight:700;background:var(--card)}
+.fbfoot button{border:0;background:transparent;color:var(--acc);font-weight:700;font-size:12.5px;min-height:36px;padding:0;width:auto}
 .seg.s3{grid-template-columns:repeat(3,1fr)}
 .rad{display:grid;grid-template-columns:1fr 26px;align-items:center;gap:10px;width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;min-height:54px;padding:0 14px;font-size:17px;font-weight:400;color:var(--ink)}
 .rad:last-child{border-bottom:0}
 .rad i{width:24px;height:24px;border-radius:50%;border:2px solid var(--mute);display:block}
 .rad[aria-checked="true"] i{border-color:var(--acc);background:radial-gradient(var(--acc) 0 38%,transparent 42%)}
-textarea.fbt{min-height:200px;width:100%;font-size:17px;resize:vertical}
+textarea.fbt{min-height:200px;width:100%;font-size:17px;resize:vertical;border:0;background:transparent;box-shadow:none;outline:none;padding:4px 0}
 .cnt{text-align:right}
 .lnk{display:grid;grid-template-columns:1fr auto;align-items:center;width:100%;text-align:left;font-size:17px;font-weight:400;min-height:54px;padding:0 14px;border:0;background:transparent;color:var(--ink);border-radius:0}
 .gst{display:grid;grid-template-columns:34px 1fr;gap:12px;padding:14px;border-bottom:1px solid var(--line)}.gst:last-child{border-bottom:0}
@@ -322,7 +327,7 @@ if(x.protocol!=="https:"||x.username||x.password||!x.hostname.includes("."))retu
 //CORE_END
 
 let ST;try{ST=window.localStorage;ST.getItem(KEY)}catch(e){const m={};ST={getItem:k=>m[k]??null,setItem:(k,v)=>{m[k]=v},removeItem:k=>{delete m[k]}}}
-let adj=null,gfrom="home",fb={type:"bug",text:""};
+let adj=null,gfrom="home",fbfrom="settings",fb={type:"bug",text:""};
 let S=load(ST),view="home",histSel=null,busy=false,armed="",toast="",saved=true,impText="",cand={},candMsg={};
 const AF0=()=>({svc:"",group:"exchange",other:false,coinOther:false,q:"",sel:null,qty:"",res:[],online:null,onlineMsg:"",err:"",done:null});let af=AF0();
 let cs={text:"",plan:null};
@@ -527,8 +532,10 @@ const FB_TYPES=[["bug","不具合"],["idea","ご意見・改善案"],["other","�
 const FB_MAX=2000;
 function feedbackSect(){if(!safeFormUrl(FEEDBACK_URL))return"";
 return`<h2>ご意見・不具合報告</h2><div class="card"><button class="lnk" data-a="fbopen"><span>ご意見・不具合報告</span><span class="sub">›</span></button></div>`}
+const FB_FROM={home:"ホーム",history:"履歴",qty:"数量",settings:"設定",guide:"使い方ガイド",add:"保有を追加",csv:"CSV"};
+function fbFoot(){if(!safeFormUrl(FEEDBACK_URL))return"";return`<div class="fbfoot"><span class="beta">β版</span><span>使いにくい点・不具合があれば</span><button data-a="fbopen">ご意見・不具合報告 ›</button></div>`}
 function feedbackView(){const ok=fb.text.trim().length>0;
-return`${toastHtml()}<div class="sub"><button class="s" data-a="fbback" style="width:auto;padding:6px 14px">‹ 設定</button></div><h1>ご意見・不具合報告</h1>
+return`${toastHtml()}<div><button class="bk" data-a="fbback">‹ ${FB_FROM[fbfrom]||"戻る"}</button></div><div class="ttl">ご意見・不具合報告</div>
 <h2>種類</h2><div class="card" role="radiogroup" aria-label="種類">${FB_TYPES.map(([k,l])=>`<button class="rad" role="radio" aria-checked="${fb.type===k}" data-a="fbtype" data-k="${k}"><span>${l}</span><i></i></button>`).join("")}</div>
 <h2>詳しい内容</h2><div class="card stack"><textarea id="fbt" class="fbt" maxlength="${FB_MAX}" placeholder="どの画面で、何をしたら、どうなったかを書いてください">${esc(fb.text)}</textarea><div class="sub cnt" id="fbc">${fb.text.length} / ${FB_MAX}</div></div>
 <p class="sub" style="margin-top:10px">残高・保有数量・APIキー・バックアップの内容は、自動では送られません。パスワードや大事な情報は、書かないでください。「送信する」を押すと、書いた内容がコピーされ、フォームが別のサイトで開きます。フォームに貼り付けて送ってください。</p>
@@ -553,7 +560,8 @@ ${ATTR}</div>
 <h2>この端末のデータを削除</h2><div class="card stack"><div class="sub">共有の端末などで使った場合に、保存したデータをすべて消します。先にバックアップを取ってください。</div><button class="dg" data-a="wipe">${armed==="wipe"?"もう一度押すと、すべて削除":"すべて削除"}</button></div>`}
 
 function render(keep){const a=$("#app");a.innerHTML=view==="home"?home():view==="qty"?qty():view==="history"?history():view==="add"?addView():view==="csv"?csvView():view==="guide"?guideView():view==="fb"?feedbackView():settings();
-const tab=view==="add"||view==="csv"?"qty":view==="guide"?(gfrom==="home"?"home":"settings"):view==="fb"?"settings":view;
+if(view!=="fb")a.innerHTML+=fbFoot();
+const bv=view==="fb"?fbfrom:view;const tab=bv==="add"||bv==="csv"?"qty":bv==="guide"?(gfrom==="home"?"home":"settings"):bv;
 $("#tabs").innerHTML=[["home","ホーム"],["history","履歴"],["qty","数量"],["settings","設定"]].map(([k,l])=>`<button data-tab="${k}" ${tab===k?'aria-current="page"':""}>${l}</button>`).join("");
 if(view!=="home")toast="";if(!keep)window.scrollTo(0,0)}
 
@@ -582,8 +590,8 @@ else if(a==="gplot"){const cs=chartSeries(S,gr.range,todayJ());let d=t.dataset.d
 if(!d&&cs.points.length){const sv=t.ownerSVGElement||t,r=sv.getBoundingClientRect(),X=(e.clientX-r.left)/r.width*CW,W=CW-CL-CR;let best=null,bd=1e9;for(const q of cs.points){const x=cxp(q.x,cs.span),dd=Math.abs(x-X);if(dd<bd){bd=dd;best=q}}d=best&&best.date}
 if(d){gr.sel=d;const c=$("#chart");if(c)c.innerHTML=chartHtml()}}
 else if(a==="theme"){themeApply(t.dataset.t);render(true)}
-else if(a==="fbopen"){if(!safeFormUrl(FEEDBACK_URL))return;fb={type:"bug",text:""};goView("fb")}
-else if(a==="fbback"){goView("settings")}
+else if(a==="fbopen"){if(!safeFormUrl(FEEDBACK_URL))return;fb={type:"bug",text:""};if(view!=="fb")fbfrom=view;goView("fb")}
+else if(a==="fbback"){goView(fbfrom)}
 else if(a==="fbtype"){fb.type=t.dataset.k;render(true)}
 else if(a==="fbsend"){const u=safeFormUrl(FEEDBACK_URL);if(!u||!fb.text.trim())return;
 const label=(FB_TYPES.find(x=>x[0]===fb.type)||FB_TYPES[2])[1];const txt="【"+label+"】\n"+fb.text.trim();
